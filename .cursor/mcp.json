@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "unity-mcp-gateway": {
+      "command": "C:\\Users\\HP\\Documents\\GitPrjs\\UnityGitPrj\\Private\\BashUnityFrameWorkV1\\BashUnityFrameWork\\Library\\PackageCache\\com.unity.ai.assistant@1311ffcbb798\\RelayApp~\\relay_win.exe",
+      "args": [
+        "--mcp",
+        "--log-dir",
+        "C:\\Users\\HP\\Documents\\GitPrjs\\UnityGitPrj\\Private\\BashUnityFrameWorkV1\\BashUnityFrameWork\\Logs"
+      ],
+      "env": {
+        "UNITY_ACP_SESSION_TOKEN": "a71f6a30b280c38c87e0f155532590d14d04b122070a5ce05cb003fdcad1c2a3",
+        "UNITY_INSTANCE_ID": "8088"
+      }
+    }
+  }
+}
