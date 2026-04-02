@@ -9,39 +9,46 @@ namespace Bash.Framework.Managers
 {
     public class ResourceManager : ActorCompo
     {
-        // 로드된 핸들 캐싱 (메모리 해제용)
-        private Dictionary<string, AsyncOperationHandle<GameObject>> _loadedHandles
+        // 진행 중이거나 완료된 핸들 전체를 캐싱 (Race condition 방지)
+        private Dictionary<string, AsyncOperationHandle<GameObject>> _handles
             = new Dictionary<string, AsyncOperationHandle<GameObject>>();
 
         public async Task<GameObject> LoadModelAsync(string addressID)
         {
             if (string.IsNullOrEmpty(addressID)) return null;
 
-            // 캐시 확인
-            if (_loadedHandles.ContainsKey(addressID))
+            AsyncOperationHandle<GameObject> handle;
+
+            // 1. 이미 로드 중이거나 로드된 핸들이 있으면 그걸 재사용
+            if (_handles.TryGetValue(addressID, out handle))
             {
-                var handle = _loadedHandles[addressID];
-                if (handle.Status == AsyncOperationStatus.Succeeded) return handle.Result;
+                await handle.Task;
+                return handle.Status == AsyncOperationStatus.Succeeded ? handle.Result : null;
             }
 
-            // 비동기 로드
-            var opHandle = Addressables.LoadAssetAsync<GameObject>(addressID);
-            await opHandle.Task;
+            // 2. 새 핸들 생성 및 즉시 캐싱
+            handle = Addressables.LoadAssetAsync<GameObject>(addressID);
+            _handles.Add(addressID, handle);
 
-            if (opHandle.Status == AsyncOperationStatus.Succeeded)
+            await handle.Task;
+
+            if (handle.Status == AsyncOperationStatus.Succeeded)
             {
-                if (!_loadedHandles.ContainsKey(addressID)) _loadedHandles.Add(addressID, opHandle);
-                return opHandle.Result;
+                return handle.Result;
             }
 
             Debug.LogError($"[Resource] Failed load: {addressID}");
+            _handles.Remove(addressID); // 실패 시 캐시에서 제거
             return null;
         }
 
         public void ReleaseAll()
         {
-            foreach (var handle in _loadedHandles.Values) Addressables.Release(handle);
-            _loadedHandles.Clear();
+            foreach (var handle in _handles.Values) 
+            {
+                if (handle.IsValid()) Addressables.Release(handle);
+            }
+            _handles.Clear();
         }
 
         protected override void OnDestroy() { base.OnDestroy(); ReleaseAll(); }
