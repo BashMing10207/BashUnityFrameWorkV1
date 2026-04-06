@@ -1,0 +1,21 @@
+{
+  "name": "BashUnityFrameWork.EditorTests",
+  "references": [
+    "BashUnityFrameWork.Runtime",
+    "Unity.Addressables",
+    "Unity.Addressables.Editor",
+    "UnityEngine.TestRunner",
+    "UnityEditor.TestRunner"
+  ],
+  "optionalUnityReferences": [],
+  "includePlatforms": ["Editor"],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": false,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false,
+  "testAssemblies": true
+}
