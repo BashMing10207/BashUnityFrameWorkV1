@@ -1,5 +1,5 @@
-using UnityEngine;
 using BashUnityFrameWork.ScriptableObjects;
+using UnityEngine;
 
 namespace BashUnityFrameWork.Input
 {
@@ -17,6 +17,13 @@ namespace BashUnityFrameWork.Input
 
             if (UnityEngine.Input.GetButtonDown("Jump")) InputChannel.OnJump.Invoke();
             if (UnityEngine.Input.GetButtonDown("Fire1")) InputChannel.OnAttack.Invoke();
-        }
+
+        if(UnityEngine.Input.GetMouseButtonDown(0))
+                InputChannel.OnClickDown.Invoke();
+        if(UnityEngine.Input.GetMouseButtonUp(0))
+                InputChannel.OnClickUp.Invoke();
+        
+        InputChannel.OnPointerPosition.Invoke(UnityEngine.Input.mousePosition); // Screen space pointer pos
+    }
     }
 }
