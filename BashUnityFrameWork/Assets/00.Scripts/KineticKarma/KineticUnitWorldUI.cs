@@ -43,12 +43,12 @@ namespace KineticKarma
             if (HPText != null) HPText.text = $"HP: {unit.HpStat?.Current ?? 0}";
             if (MassText != null) 
             {
-                float mass = unit.Rigidbody.mass;
+                float mass = unit.Rigidbody2D.mass;
                 MassText.text = $"{mass:F1}kg";
                 // Mass-based scaling (requested: "무게가 무거울수록 글씨가 크게")
                 MassText.transform.localScale = Vector3.one * (0.5f + (mass * 0.1f));
             }
-            
+
             if (APFill != null) APFill.fillAmount = (float)unit.CurrentAP / unit.MaxAP;
         }
     }

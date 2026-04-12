@@ -7,8 +7,7 @@ namespace KineticKarma
     {
         public override void Execute(KineticUnit actor, TargetData data)
         {
-            // Apply impulse. Local contact point could be zero or based on some data.
-            actor.ApplyFlick(data.Direction, data.Power, Vector3.zero);
+            actor.ApplyFlick(data.Direction, data.Power);
         }
-    }
+}
 }

@@ -13,10 +13,10 @@ namespace KineticKarma
     [System.Serializable]
     public struct TargetData
     {
-        public Vector3 Direction;
+        public Vector2 Direction;
         public float Power;
         public KineticUnit TargetUnit;
-        public Vector3 TargetPoint;
+        public Vector2 TargetPoint;
     }
 
     public abstract class SkillBase : ScriptableObject

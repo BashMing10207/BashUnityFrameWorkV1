@@ -20,11 +20,11 @@ namespace KineticKarma
             health = GetComponent<HealthModule>();
         }
 
-        private void OnCollisionEnter(Collision collision)
+        private void OnCollisionEnter2D(Collision2D collision)
         {
             var otherUnit = collision.gameObject.GetComponent<KineticUnit>();
             
-            Vector3 relVel = collision.relativeVelocity;
+            Vector2 relVel = collision.relativeVelocity;
             float speed = relVel.magnitude;
 
             ImpactData data = new ImpactData
@@ -34,8 +34,8 @@ namespace KineticKarma
                 RelativeVelocity = relVel,
                 HitPoint = collision.GetContact(0).point,
                 Normal = collision.GetContact(0).normal,
-                MassA = otherUnit != null ? otherUnit.Rigidbody.mass : 1.0f,
-                MassB = unit.Rigidbody.mass,
+                MassA = otherUnit != null ? otherUnit.Rigidbody2D.mass : 1.0f,
+                MassB = unit.Rigidbody2D.mass,
                 IsStrike = speed >= StrikeThreshold
             };
 
@@ -47,7 +47,6 @@ namespace KineticKarma
             }
             else
             {
-                // Both units must be KineticUnits to interact
                 if (otherUnit != null)
                 {
                     HandleContact(data, otherUnit);
@@ -62,7 +61,6 @@ namespace KineticKarma
 
         public void OnChemicalReaction(InteractionTag tag, float intensity)
         {
-            // Already implemented in TagReactionHandler
         }
 
         private void HandleStrike(ImpactData data)
@@ -72,6 +70,8 @@ namespace KineticKarma
             float impulse = data.MassA * data.RelativeVelocity.magnitude;
             float damage = impulse * 0.5f;
 
+            // Map 2D normal/point back to 3D for DamageInfo if needed, or keep as is if DamageInfo supports 2D
+            // DamageInfo usually uses Vector3
             DamageInfo info = new DamageInfo
             {
                 Attacker = data.Attacker,
@@ -82,9 +82,9 @@ namespace KineticKarma
                 DamageType = "Strike",
                 Part = BodyPart.Torso,
                 PartMultiplier = 1.0f,
-                HitPoint = data.HitPoint,
-                HitDirection = -data.Normal,
-                Knockback = -data.Normal * (impulse * 0.8f) 
+                HitPoint = new Vector3(data.HitPoint.x, transform.position.y, data.HitPoint.y),
+                HitDirection = new Vector3(-data.Normal.x, 0, -data.Normal.y),
+                Knockback = new Vector3(-data.Normal.x, 0, -data.Normal.y) * (impulse * 0.8f) 
             };
 
             health.TakeDamage(info);
@@ -92,10 +92,8 @@ namespace KineticKarma
 
         private void HandleContact(ImpactData data, KineticUnit otherUnit)
         {
-            // If this unit is the "actor" (possessor) and hits a target in contact mode
             if (otherUnit.IsPossessed)
             {
-                // The possessed unit is hitting this unit (the victim)
                 if (InteractionManager.Instance != null)
                 {
                     InteractionManager.Instance.ShowInteractionMenu(otherUnit, unit);
@@ -103,7 +101,6 @@ namespace KineticKarma
             }
             else if (unit.IsPossessed)
             {
-                // This unit is hitting the other unit
                 if (InteractionManager.Instance != null)
                 {
                     InteractionManager.Instance.ShowInteractionMenu(unit, otherUnit);

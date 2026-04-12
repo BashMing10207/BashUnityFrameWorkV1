@@ -26,11 +26,20 @@ namespace KineticKarma
         {
             if (TurnStateManager.Instance == null) return;
 
-            foreach (var unit in TurnStateManager.Instance.AllUnits.ToList())
+            var allUnits = TurnStateManager.Instance.AllUnits;
+            if (allUnits == null) return;
+
+            for (int i = 0; i < allUnits.Count; i++)
             {
-                if (unit != null && unit.transform.position.y < FallThresholdY)
+                var unit = allUnits[i];
+                if (unit != null)
                 {
-                    HandleUnitFall(unit);
+                    // Fall logic: if visual Y is below threshold OR if unit is outside 2D arena (not implemented)
+                    // For now, let's keep the transform.position.y check assuming visuals drop
+                    if (unit.transform.position.y < FallThresholdY)
+                    {
+                        HandleUnitFall(unit);
+                    }
                 }
             }
         }
@@ -39,8 +48,7 @@ namespace KineticKarma
         {
             Debug.Log($"VOID TRANSITION: {unit.name} falling to {LowerMapNodeName}");
             
-            // 1. Impact Damage Calculation: m * delta_h (simulated as fixed high value for now)
-            float m = unit.Rigidbody.mass;
+            float m = unit.Rigidbody2D.mass;
             float damage = m * ImpactDamageMultiplier;
             
             if (unit.HpStat != null)
@@ -49,13 +57,8 @@ namespace KineticKarma
                 Debug.Log($"{unit.name} took {damage} impact damage.");
             }
 
-            // 2. Set Downed State
             unit.SetState(UnitState.Downed);
-
-            // 3. Transition Logic (Placeholder for moving between scenes or floor nodes)
-            // For now, move them back to a "lower floor" start position and keep them in the unit list
-            unit.transform.position = new Vector3(unit.transform.position.x, 0, unit.transform.position.z);
-            unit.ForceStop();
+            unit.StartFalling();
             
             if (unit.IsPossessed)
             {

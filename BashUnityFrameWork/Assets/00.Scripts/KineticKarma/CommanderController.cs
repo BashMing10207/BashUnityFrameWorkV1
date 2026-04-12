@@ -5,8 +5,8 @@ using System.Collections.Generic;
 namespace KineticKarma
 {
     /// <summary>
-    /// UE5-style Controller that "possesses" a KineticUnit and sends input commands.
-    /// Handles selection and flick-aiming logic.
+    /// Refactored Commander for 2D Physics Core with 3D Mapping.
+    /// Handles selection and flick-aiming logic using 2D physics intersections.
     /// </summary>
     public class CommanderController : MonoBehaviour
     {
@@ -17,8 +17,8 @@ namespace KineticKarma
         public LineRenderer AimLine;
 
         [Header("Settings")]
-        public LayerMask UnitLayer;
-        public LayerMask GroundLayer;
+        public LayerMask UnitLayer; // Should be a 2D layer
+        public LayerMask GroundLayer; // Should be a 2D layer or 3D proxy
         public float MaxFlickForce = 20f;
         public float DragToForceRatio = 0.5f;
         public float AimNoiseScale = 0.5f;
@@ -35,7 +35,7 @@ namespace KineticKarma
         
         // Flick aiming state
         private bool isAiming;
-        private Vector3 dragStartPos; 
+        private Vector2 dragStartPos; 
         private Vector2 currentPointerPos;
 
         private void OnEnable()
@@ -84,7 +84,9 @@ namespace KineticKarma
         private void TrySelectUnit()
         {
             Ray ray = MainCamera.ScreenPointToRay(currentPointerPos);
-            if (Physics.Raycast(ray, out RaycastHit hit, 100f, UnitLayer))
+            RaycastHit2D hit = Physics2D.GetRayIntersection(ray, 100f, UnitLayer);
+            
+            if (hit.collider != null)
             {
                 var unit = hit.collider.GetComponent<KineticUnit>();
                 if (unit != null)
@@ -133,13 +135,11 @@ namespace KineticKarma
         {
             if (possessedUnit == null) return;
             
-            Ray ray = MainCamera.ScreenPointToRay(currentPointerPos);
-            if (Physics.Raycast(ray, out RaycastHit hit, 100f, GroundLayer))
-            {
-                dragStartPos = hit.point;
-                isAiming = true;
-                if (AimLine != null) AimLine.enabled = true;
-            }
+            // Map Screen to World Point on the 2D Plane
+            Vector3 worldPos = MainCamera.ScreenToWorldPoint(new Vector3(currentPointerPos.x, currentPointerPos.y, MainCamera.transform.position.y));
+            dragStartPos = new Vector2(worldPos.x, worldPos.z); // Map 3D XZ to 2D XY for aiming start
+            isAiming = true;
+            if (AimLine != null) AimLine.enabled = true;
         }
 
         private void FinalizeAction()
@@ -149,30 +149,26 @@ namespace KineticKarma
 
             if (possessedUnit == null) return;
 
-            // Hide force gauge on release
             if (possessedUnit.WorldUI != null) possessedUnit.WorldUI.SetForce(0);
 
-            Ray ray = MainCamera.ScreenPointToRay(currentPointerPos);
-            if (Physics.Raycast(ray, out RaycastHit hit, 100f, GroundLayer))
+            Vector3 worldEndPos = MainCamera.ScreenToWorldPoint(new Vector3(currentPointerPos.x, currentPointerPos.y, MainCamera.transform.position.y));
+            Vector2 dragEndPos = new Vector2(worldEndPos.x, worldEndPos.z);
+            Vector2 dragVector = dragStartPos - dragEndPos; 
+            
+            float force = dragVector.magnitude * DragToForceRatio;
+            force = Mathf.Min(force, MaxFlickForce);
+
+            TargetData data = new TargetData();
+            data.Direction = dragVector.normalized;
+            data.Power = force;
+            data.TargetPoint = dragEndPos;
+
+            if (ActionCoordinator.Instance != null)
             {
-                Vector3 dragEndPos = hit.point;
-                Vector3 dragVector = dragStartPos - dragEndPos; 
-                
-                float force = dragVector.magnitude * DragToForceRatio;
-                force = Mathf.Min(force, MaxFlickForce);
-
-                TargetData data = new TargetData();
-data.Direction = dragVector.normalized;
-                data.Power = force;
-                data.TargetPoint = dragEndPos;
-
-                if (ActionCoordinator.Instance != null)
-                {
-                    ActionCoordinator.Instance.Execute(data);
-                }
-
-                Debug.Log($"Executed action coordinator command for {possessedUnit.name}");
+                ActionCoordinator.Instance.Execute(data);
             }
+
+            Debug.Log($"Executed action coordinator command for {possessedUnit.name}");
         }
 
         private void Update()
@@ -197,71 +193,44 @@ data.Direction = dragVector.normalized;
         {
             if (AimLine == null || possessedUnit == null) return;
 
-            Ray ray = MainCamera.ScreenPointToRay(currentPointerPos);
-            if (Physics.Raycast(ray, out RaycastHit hit, 100f, GroundLayer))
+            Vector3 worldEndPos = MainCamera.ScreenToWorldPoint(new Vector3(currentPointerPos.x, currentPointerPos.y, MainCamera.transform.position.y));
+            Vector2 dragEndPos = new Vector2(worldEndPos.x, worldEndPos.z);
+            Vector2 dragVector = dragStartPos - dragEndPos;
+            
+            Vector3 start = possessedUnit.transform.position;
+            float force = dragVector.magnitude * DragToForceRatio;
+            float str = possessedUnit.GetModifiedStr() / 10.0f; 
+            float finalMagnitude = Mathf.Min(force * str, MaxFlickForce);
+            
+            Vector2 direction = dragVector.normalized;
+            
+            int segments = 25;
+            AimLine.positionCount = segments;
+            
+            float wis = 10f; 
+            float noiseIntensity = Mathf.Max(0.1f, (20f - wis) * 0.05f); 
+            
+            var persona = possessedUnit.GetComponent<PersonaModule>();
+            if (persona != null) noiseIntensity += persona.GetAimNoiseIntensity();
+
+            for (int i = 0; i < segments; i++)
             {
-                Vector3 dragEndPos = hit.point;
-                Vector3 dragVector = dragStartPos - dragEndPos;
+                float t = (float)i / (segments - 1);
+                // Map 2D direction back to 3D XZ
+                Vector3 pos = start + new Vector3(direction.x, 0, direction.y) * (finalMagnitude * t);
                 
-                Vector3 start = possessedUnit.transform.position;
-                float force = dragVector.magnitude * DragToForceRatio;
-                float str = possessedUnit.GetModifiedStr() / 10.0f; 
-                float finalMagnitude = Mathf.Min(force * str, MaxFlickForce);
+                float nX = (Mathf.PerlinNoise(Time.time * 8f, i * 0.3f) - 0.5f) * noiseIntensity * t;
+                float nZ = (Mathf.PerlinNoise(i * 0.3f, Time.time * 8f) - 0.5f) * noiseIntensity * t;
+                pos += new Vector3(nX, 0, nZ);
                 
-                Vector3 direction = dragVector.normalized;
-                
-                // Trajectory with segments
-                int segments = 25;
-                AimLine.positionCount = segments;
-                
-                // WIS-based noise: higher WIS = lower noise intensity
-                float wis = 10f; // Placeholder for WIS stat if not present
-                float noiseIntensity = Mathf.Max(0.1f, (20f - wis) * 0.05f); 
-                
-                var persona = possessedUnit.GetComponent<PersonaModule>();
-                if (persona != null) noiseIntensity += persona.GetAimNoiseIntensity();
-
-                for (int i = 0; i < segments; i++)
-                {
-                    float t = (float)i / (segments - 1);
-                    Vector3 pos = start + direction * (finalMagnitude * t);
-                    
-                    // Uncertainty Visual: Wiggle the trajectory
-                    float nX = (Mathf.PerlinNoise(Time.time * 8f, i * 0.3f) - 0.5f) * noiseIntensity * t;
-                    float nZ = (Mathf.PerlinNoise(i * 0.3f, Time.time * 8f) - 0.5f) * noiseIntensity * t;
-                    pos += new Vector3(nX, 0, nZ);
-                    
-                    AimLine.SetPosition(i, pos);
-                }
-
-                float forcePct = finalMagnitude / MaxFlickForce;
-                // Color mapping: Blue (Contact) to Red (Strike)
-                AimLine.startColor = Color.Lerp(Color.cyan, Color.red, forcePct);
-                AimLine.endColor = new Color(AimLine.startColor.r, AimLine.startColor.g, AimLine.startColor.b, 0);
-
-                if (possessedUnit.WorldUI != null) possessedUnit.WorldUI.SetForce(forcePct);
-
-                // Contextual Check: If range is close and we are aiming lightly, highlight interaction
-                CheckForContactInteraction(dragEndPos);
+                AimLine.SetPosition(i, pos);
             }
-        }
 
-        private void CheckForContactInteraction(Vector3 aimTarget)
-        {
-            // Simple check: if aimTarget is very close to another unit
-            if (Physics.Raycast(MainCamera.ScreenPointToRay(currentPointerPos), out RaycastHit hit, 100f, UnitLayer))
-            {
-                var targetUnit = hit.collider.GetComponent<KineticUnit>();
-                if (targetUnit != null && targetUnit != possessedUnit)
-                {
-                    float dist = Vector3.Distance(possessedUnit.transform.position, targetUnit.transform.position);
-                    if (dist < 2.5f)
-                    {
-                        // Signal Contact Mode (Blue highlight or something)
-                        AimLine.startColor = Color.blue;
-                    }
-                }
-            }
+            float forcePct = finalMagnitude / MaxFlickForce;
+            AimLine.startColor = Color.Lerp(Color.cyan, Color.red, forcePct);
+            AimLine.endColor = new Color(AimLine.startColor.r, AimLine.startColor.g, AimLine.startColor.b, 0);
+
+            if (possessedUnit.WorldUI != null) possessedUnit.WorldUI.SetForce(forcePct);
         }
 
         public void SelectSkill(SkillBase skill)
@@ -271,5 +240,5 @@ data.Direction = dragVector.normalized;
                 ActionCoordinator.Instance.SelectSkill(skill);
             }
         }
-}
+    }
 }

@@ -17,9 +17,9 @@ namespace KineticKarma
     {
         public GameObject Attacker;
         public GameObject Victim;
-        public Vector3 RelativeVelocity;
-        public Vector3 HitPoint;
-        public Vector3 Normal;
+        public Vector2 RelativeVelocity;
+        public Vector2 HitPoint;
+        public Vector2 Normal;
         public float MassA;
         public float MassB;
         public float Impulse => MassA * RelativeVelocity.magnitude;

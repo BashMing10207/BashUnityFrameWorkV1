@@ -11,9 +11,9 @@ namespace KineticKarma
         public override void Execute(KineticUnit actor, TargetData data)
         {
             // Simple implementation: double mass and drag
-            actor.Rigidbody.mass *= MassMultiplier;
-            actor.Rigidbody.linearDamping = DragMultiplier;
+            actor.Rigidbody2D.mass *= MassMultiplier;
+            actor.Rigidbody2D.linearDamping = DragMultiplier;
             Debug.Log($"{actor.name} anchored with Heavy Anchor.");
         }
-    }
+}
 }

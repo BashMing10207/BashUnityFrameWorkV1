@@ -49,6 +49,7 @@ namespace KineticKarma
         private void Start()
         {
             InitializeUnits();
+            DetermineInitiative();
             SetPhase(TurnPhase.Upkeep);
         }
 
@@ -59,14 +60,25 @@ namespace KineticKarma
                 AllUnits.AddRange(FindObjectsByType<KineticUnit>(FindObjectsSortMode.None));
             }
             
-            // Simple split for demo
-            PlayerUnits = AllUnits.Where(u => u.name.Contains("Player") || AllUnits.IndexOf(u) < 2).ToList();
+            PlayerUnits = AllUnits.Where(u => u.name.Contains("Player")).ToList();
             EnemyUnits = AllUnits.Where(u => !PlayerUnits.Contains(u)).ToList();
+        }
+
+        private void DetermineInitiative()
+{
+            // Initiative: DEX + d20
+            AllUnits = AllUnits
+                .OrderByDescending(u => u.GetModifiedDex() + Random.Range(1, 21))
+                .ToList();
+
+            if (TurnUIController.Instance != null)
+            {
+                TurnUIController.Instance.RefreshTurnOrder(AllUnits);
+            }
         }
 
         public void SetPhase(TurnPhase nextPhase)
         {
-            // We allow re-entering Upkeep for the loop
             CurrentPhase = nextPhase;
             Debug.Log($"Turn Phase: {nextPhase} (Owner: {CurrentOwner})");
 
@@ -74,6 +86,9 @@ namespace KineticKarma
             {
                 BattleUIManager.Instance.UpdateTurnDisplay(CurrentOwner, nextPhase);
             }
+
+            // Camera Transitions
+            UpdateCinematicCamera(nextPhase);
 
             switch (nextPhase)
             {
@@ -95,28 +110,43 @@ namespace KineticKarma
             }
         }
 
+        private void UpdateCinematicCamera(TurnPhase phase)
+        {
+            if (CinematicCameraManager.Instance == null) return;
+
+            switch (phase)
+            {
+                case TurnPhase.Planning:
+                    if (currentActiveUnit != null) CinematicCameraManager.Instance.ActivateActionFollow(currentActiveUnit.transform);
+                    break;
+                case TurnPhase.Simulation:
+                    if (currentActiveUnit != null) CinematicCameraManager.Instance.ActivateActionFollow(currentActiveUnit.transform);
+                    break;
+                case TurnPhase.Settling:
+                    CinematicCameraManager.Instance.ActivateOverview();
+                    break;
+            }
+        }
+
         private void OnUpkeepPhase()
         {
-            var units = (CurrentOwner == TurnOwner.Player) ? PlayerUnits : EnemyUnits;
-            if (units.Count == 0) 
+            // Logic: In initiative-based system, we just take the next unit in AllUnits
+            if (unitIndex >= AllUnits.Count)
             {
-                SwitchOwner();
-                SetPhase(TurnPhase.Upkeep);
-                return;
+                unitIndex = 0;
+                // Maybe re-roll initiative every "Round"?
+                DetermineInitiative();
             }
 
-            if (unitIndex >= units.Count) unitIndex = 0;
-            currentActiveUnit = units[unitIndex];
+            currentActiveUnit = AllUnits[unitIndex];
+            CurrentOwner = currentActiveUnit.name.Contains("Player") ? TurnOwner.Player : TurnOwner.Enemy;
 
-            // 1. AP Recovery with Overdrive Penalty
+            // AP Recovery
             currentActiveUnit.CurrentAP = currentActiveUnit.MaxAP + currentActiveUnit.NextTurnAPModifier;
-            currentActiveUnit.NextTurnAPModifier = 0; // Reset for next turn
+            currentActiveUnit.NextTurnAPModifier = 0; 
             
-            // 2. Status Ticking
             var statusManager = currentActiveUnit.GetComponent<StatusManager>();
             if (statusManager != null) statusManager.Tick();
-
-            Debug.Log($"Upkeep for {currentActiveUnit.name}. AP: {currentActiveUnit.CurrentAP}/{currentActiveUnit.MaxAP}");
 
             SetPhase(TurnPhase.Planning);
         }
@@ -190,7 +220,7 @@ namespace KineticKarma
             float timer = 0f;
             while (timer < ForceSettleTimer)
             {
-                bool anyMoving = AllUnits.Any(u => u != null && u.Rigidbody.linearVelocity.sqrMagnitude > SettleVelocityThreshold * SettleVelocityThreshold);
+                bool anyMoving = AllUnits.Any(u => u != null && u.Rigidbody2D.linearVelocity.sqrMagnitude > SettleVelocityThreshold * SettleVelocityThreshold);
                 if (!anyMoving) break;
 
                 timer += Time.deltaTime;
@@ -218,19 +248,20 @@ namespace KineticKarma
 
                 if (targetPlayer != null)
                 {
-                    Vector3 dir = (targetPlayer.transform.position - currentActiveUnit.transform.position).normalized;
+                    Vector3 dir3D = (targetPlayer.transform.position - currentActiveUnit.transform.position).normalized;
+                    Vector2 dir2D = new Vector2(dir3D.x, dir3D.z);
                     yield return new WaitForSeconds(0.5f);
                     
                     var module = currentActiveUnit.GetComponent<SkillModule>();
                     if (module != null && module.Skills.Count > 0)
                     {
                         var flick = module.Skills.Find(s => s is FlickSkill) ?? module.Skills[0];
-                        TargetData data = new TargetData { Direction = dir, Power = 15f, TargetUnit = targetPlayer };
+                        TargetData data = new TargetData { Direction = dir2D, Power = 15f, TargetUnit = targetPlayer };
                         module.ExecuteSkill(flick, data);
                     }
                     else
                     {
-                        currentActiveUnit.ApplyFlick(dir, 15f, Vector3.zero);
+                        currentActiveUnit.ApplyFlick(dir2D, 15f);
                     }
                     NotifyFlickExecuted();
                     yield break;

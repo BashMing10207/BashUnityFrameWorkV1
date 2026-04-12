@@ -11,7 +11,7 @@ namespace KineticKarma
         Dead
     }
 
-    [RequireComponent(typeof(Rigidbody))]
+    [RequireComponent(typeof(Rigidbody2D))]
     [RequireComponent(typeof(SkillModule))]
     public class KineticUnit : MonoBehaviour
     {
@@ -40,25 +40,31 @@ namespace KineticKarma
         public UnitState CurrentState = UnitState.Normal;
         public UnityEvent<UnitState> OnStateChanged;
 
-        private Rigidbody rb;
+        [Header("3D Mapping")]
+        public float DefaultVisualY = 0.5f;
+        private float visualY;
+        public bool IsFalling { get; private set; }
+
+        private Rigidbody2D rb2d;
         private KineticInventory inventory;
         private PersonaModule persona;
         private StatusManager statusManager;
         private GameObject selectionRing;
         private KineticUnitWorldUI worldUI;
-        public Rigidbody Rigidbody => rb;
+        public Rigidbody2D Rigidbody2D => rb2d;
 
         public bool IsPossessed { get; private set; }
-        public bool IsSettled => rb != null && rb.linearVelocity.sqrMagnitude < (SleepThreshold * SleepThreshold);
+        public bool IsSettled => rb2d != null && rb2d.linearVelocity.sqrMagnitude < (SleepThreshold * SleepThreshold);
         public KineticUnitWorldUI WorldUI => worldUI;
 
         private void Awake()
         {
-            rb = GetComponent<Rigidbody>();
+            rb2d = GetComponent<Rigidbody2D>();
             inventory = GetComponent<KineticInventory>();
             persona = GetComponent<PersonaModule>();
             statusManager = GetComponent<StatusManager>() ?? gameObject.AddComponent<StatusManager>();
-            ConfigureXZPhysics();
+            visualY = DefaultVisualY;
+            Configure2DPhysics();
             CreateSelectionRing();
             SetupWorldUI();
         }
@@ -86,35 +92,30 @@ namespace KineticKarma
             if (selectionRing != null) selectionRing.SetActive(active);
         }
 
-        private void ConfigureXZPhysics()
+        private void Configure2DPhysics()
         {
-            rb.constraints = RigidbodyConstraints.FreezePositionY | 
-                             RigidbodyConstraints.FreezeRotationX | 
-                             RigidbodyConstraints.FreezeRotationZ;
-
-            rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
-            rb.interpolation = RigidbodyInterpolation.Interpolate;
+            rb2d.gravityScale = 0; 
+            rb2d.constraints = RigidbodyConstraints2D.FreezeRotation;
+            rb2d.collisionDetectionMode = CollisionDetectionMode2D.Continuous;
+            rb2d.interpolation = RigidbodyInterpolation2D.Interpolate;
 
             ApplyKineticPhysicMaterial();
         }
 
         private void ApplyKineticPhysicMaterial()
         {
-            var mat = new PhysicsMaterial("KineticStoneMaterial")
+            var mat = new PhysicsMaterial2D("KineticStoneMaterial2D")
             {
-                staticFriction = 0.1f,
-                dynamicFriction = 0.05f,
-                bounciness = 0.4f,
-                frictionCombine = PhysicsMaterialCombine.Minimum,
-                bounceCombine = PhysicsMaterialCombine.Maximum
+                friction = 0.4f,
+                bounciness = 0.4f
             };
             
-            GetComponent<Collider>().material = mat;
+            GetComponent<Collider2D>().sharedMaterial = mat;
         }
 
         public float CalculateAPCost(float force)
         {
-            float m = rb.mass;
+            float m = rb2d.mass;
             if (m < 0.1f) m = 0.1f;
             return (APCostAlpha / m) * force + APCostBase;
         }
@@ -185,7 +186,7 @@ namespace KineticKarma
             
             if (newState == UnitState.Downed || newState == UnitState.Dead)
             {
-                rb.linearDamping = 10f; 
+                rb2d.linearDamping = 10f; 
             }
 
             OnStateChanged?.Invoke(newState);
@@ -204,7 +205,7 @@ namespace KineticKarma
             SetSelectionRingActive(false);
         }
 
-        public void ApplyFlick(Vector3 direction, float forceMagnitude, Vector3 localContactPoint)
+        public void ApplyFlick(Vector2 direction, float forceMagnitude)
         {
             if (CurrentState != UnitState.Normal) return;
 
@@ -212,15 +213,53 @@ namespace KineticKarma
             float strMult = GetModifiedStr() / 10.0f; 
             float finalForce = forceMagnitude * conditionMult * strMult;
 
-            Vector3 impulse = new Vector3(direction.x, 0, direction.z).normalized * finalForce;
-            Vector3 worldContactPoint = transform.TransformPoint(localContactPoint);
-            rb.AddForceAtPosition(impulse, worldContactPoint, ForceMode.Impulse);
+            Vector2 impulse = direction.normalized * finalForce;
+            rb2d.AddForce(impulse, ForceMode2D.Impulse);
         }
 
         public void ForceStop()
         {
-            rb.linearVelocity = Vector3.zero;
-            rb.angularVelocity = Vector3.zero;
+            rb2d.linearVelocity = Vector2.zero;
+            rb2d.angularVelocity = 0;
+        }
+
+        public void StartFalling()
+        {
+            if (IsFalling) return;
+            IsFalling = true;
+            rb2d.linearVelocity *= 0.1f; 
+            rb2d.simulated = false; 
+            Debug.Log($"{name} is falling!");
+        }
+
+        public void Land(float newY)
+        {
+            IsFalling = false;
+            visualY = newY;
+            rb2d.simulated = true;
+            rb2d.position = new Vector2(transform.position.x, transform.position.z);
+            ForceStop();
+        }
+
+        private void Update()
+        {
+            if (IsFalling)
+            {
+                visualY -= 9.81f * Time.deltaTime * 2f; 
+            }
+            SyncVisuals();
+        }
+
+        private void SyncVisuals()
+        {
+            if (!IsFalling)
+            {
+                transform.position = new Vector3(rb2d.position.x, visualY, rb2d.position.y);
+            }
+            else
+            {
+                transform.position = new Vector3(transform.position.x, visualY, transform.position.z);
+            }
         }
 
         private void FixedUpdate()
@@ -235,20 +274,19 @@ namespace KineticKarma
 
         private void SyncStatsToPhysics()
         {
-            rb.mass = GetModifiedMass();
-            if (inventory != null) rb.centerOfMass = inventory.GetCenterOfMassOffset();
+            rb2d.mass = GetModifiedMass();
 
-            if (rb.linearVelocity.sqrMagnitude > 0.01f)
+            if (rb2d.linearVelocity.sqrMagnitude > 0.01f)
             {
                 float dexMultiplier = GetModifiedDex();
                 float conditionMult = persona != null ? persona.GetConditionFactor() : 1.0f;
                 
                 float baseDrag = (CurrentState == UnitState.Downed) ? 5.0f : DefaultBrakeStrength;
-                rb.linearDamping = baseDrag * (dexMultiplier * conditionMult);
+                rb2d.linearDamping = baseDrag * (dexMultiplier * conditionMult);
             }
             else
             {
-                rb.linearDamping = 0f;
+                rb2d.linearDamping = 0f;
             }
         }
     }

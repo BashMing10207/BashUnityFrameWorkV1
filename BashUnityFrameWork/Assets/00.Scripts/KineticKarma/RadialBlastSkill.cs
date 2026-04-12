@@ -8,21 +8,20 @@ namespace KineticKarma
         public override void Execute(KineticUnit actor, TargetData data)
         {
             // Center can be TargetPoint or actor's position. Let's use TargetPoint.
-            Vector3 center = data.TargetPoint;
-            if (center == Vector3.zero) center = actor.transform.position;
+            Vector2 center = data.TargetPoint;
+            if (center == Vector2.zero) center = new Vector2(actor.Rigidbody2D.position.x, actor.Rigidbody2D.position.y);
 
-            Collider[] hits = Physics.OverlapSphere(center, Radius);
+            Collider2D[] hits = Physics2D.OverlapCircleAll(center, Radius);
             foreach (var hit in hits)
             {
                 var unit = hit.GetComponent<KineticUnit>();
                 if (unit != null && unit != actor)
                 {
-                    Vector3 pushDir = (unit.transform.position - center).normalized;
-                    pushDir.y = 0;
-                    unit.Rigidbody.AddForce(pushDir * FieldForce, ForceMode.Impulse);
+                    Vector2 pushDir = (unit.Rigidbody2D.position - center).normalized;
+                    unit.Rigidbody2D.AddForce(pushDir * FieldForce, ForceMode2D.Impulse);
                 }
             }
             Debug.Log($"{actor.name} executed Radial Blast.");
         }
-    }
+}
 }
